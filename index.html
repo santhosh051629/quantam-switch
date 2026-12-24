@@ -116,12 +116,13 @@ let particles=[];
 let cameraShake=0;
 let message="";
 let messageTime=0;
+let jumpWasDown=false;
 
 const keys={};
 const player={
  x:65,y:440,w:30,h:42,
- vx:0,vy:0,speed:4.2,
- jump:-12.5,grounded:false,
+ vx:0,vy:0,speed:260,
+ jump:-650,grounded:false,
  facing:1
 };
 
@@ -192,6 +193,7 @@ function startGame(){
  state="playing";
  score=0;
  elapsed=0;
+ jumpWasDown=false;
  loadLevel(1);
  document.getElementById("menu").style.display="none";
 }
@@ -282,30 +284,32 @@ function update(dt){
  if(left){player.vx=-player.speed;player.facing=-1;}
  if(right){player.vx=player.speed;player.facing=1;}
 
- if(jump&&player.grounded){
+ if(jump&&!jumpWasDown&&player.grounded){
   player.vy=player.jump;
   player.grounded=false;
   burst(player.x+15,player.y+40,"#53dfff",6);
  }
 
- player.vy+=.58;
- if(player.vy>13)player.vy=13;
+ player.vy+=1800*dt;
+ if(player.vy>900)player.vy=900;
 
  // Moving platforms
  platforms.forEach(p=>{
+  p.previousX=p.x;
   if(p.moving){
    p.phase+=dt*1.5;
    p.x=p.baseX+Math.sin(p.phase)*65;
   }
  });
+ if(player.grounded&&player.riding?.moving){player.x+=player.riding.x-player.riding.previousX;}
 
  // Horizontal movement and wall collision
- player.x+=player.vx;
+ player.x+=player.vx*dt;
  player.x=Math.max(0,Math.min(W-player.w,player.x));
 
  // Vertical movement and platform collision
  const oldY=player.y;
- player.y+=player.vy;
+ player.y+=player.vy*dt;
  player.grounded=false;
 
  platforms.forEach(p=>{
@@ -315,8 +319,10 @@ function update(dt){
    player.y=p.y-player.h;
    player.vy=0;
    player.grounded=true;
+   player.riding=p;
   }
  });
+ if(!player.grounded)player.riding=null;
 
  // Falling
  if(player.y>H+50){
@@ -331,6 +337,7 @@ function update(dt){
   if(player.x<h.x+h.w&&player.x+player.w>h.x&&
      player.y<h.y+h.h&&player.y+player.h>h.y){
    endGame(false);
+   return;
   }
  });
 
@@ -343,6 +350,7 @@ function update(dt){
  particles=particles.filter(p=>p.life>0);
 
  if(messageTime>0)messageTime-=dt;
+ jumpWasDown=jump;
 
  // Exit condition
  if(allPowered()&&
