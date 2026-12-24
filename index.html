@@ -1,0 +1,609 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QUANTUM SWITCH</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#050816;color:white;
+ font-family:Arial,sans-serif;overflow:hidden;
+ display:flex;align-items:center;justify-content:center;
+ min-height:100vh;
+}
+#gamebox{
+ width:min(1100px,100vw);position:relative;
+ border:1px solid #183c65;
+ box-shadow:0 0 35px #00cfff22;
+ background:#080e20;
+}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+#menu{
+ position:absolute;inset:0;z-index:5;
+ display:flex;align-items:center;justify-content:center;
+ flex-direction:column;text-align:center;
+ background:radial-gradient(ellipse,#102b48ee,#050816f5);
+ padding:20px;
+}
+h1{
+ font-size:clamp(35px,7vw,76px);margin:0;
+ letter-spacing:5px;color:#63faff;
+ text-shadow:0 0 12px #00eaff,0 0 35px #007bff;
+}
+.subtitle{color:#a4c9e8;letter-spacing:4px;margin:12px 0 25px}
+#menu p{color:#c4d5e8;line-height:1.8;max-width:570px}
+button{
+ background:linear-gradient(135deg,#00c8df,#6555ff);
+ border:1px solid #8dfaff;color:white;
+ padding:13px 27px;border-radius:8px;
+ font-weight:bold;letter-spacing:2px;cursor:pointer;
+ box-shadow:0 0 18px #00d9ff55;
+}
+button:hover{filter:brightness(1.2);transform:translateY(-2px)}
+#start{font-size:17px;margin-top:15px}
+#mobile{
+ position:absolute;bottom:12px;left:0;right:0;
+ display:none;justify-content:space-between;
+ padding:0 15px;pointer-events:none;
+}
+.pad{display:flex;gap:9px}
+.pad button{
+ pointer-events:auto;width:55px;height:55px;padding:0;
+ border-radius:50%;font-size:21px;opacity:.8;
+ touch-action:none;
+}
+#hint{
+ position:absolute;bottom:12px;left:50%;
+ transform:translateX(-50%);font-size:11px;
+ color:#82c9e9;letter-spacing:1px;
+ pointer-events:none;
+}
+@media(max-width:700px){
+ #mobile{display:flex}
+ #hint{bottom:75px;font-size:9px}
+}
+</style>
+</head>
+<body>
+<div id="gamebox">
+ <canvas id="game" width="1000" height="600"></canvas>
+
+ <div id="menu">
+  <h1>QUANTUM<br>SWITCH</h1>
+  <div class="subtitle">A CYBERNETIC PUZZLE ADVENTURE</div>
+  <p>
+   Two states. One connection. Infinite possibilities.<br>
+   Activate quantum switches to power distant devices.<br>
+   Navigate dangerous platforms and escape the simulation.
+  </p>
+  <p>LEVEL 01: QUANTUM INITIATION<br>
+     LEVEL 02: COLLAPSING DIMENSION</p>
+  <button id="start">INITIALIZE GAME ▶</button>
+  <p style="font-size:11px;color:#7899b8">
+   WASD / ARROW KEYS · SPACE TO JUMP · E TO INTERACT
+  </p>
+ </div>
+
+ <div id="mobile">
+  <div class="pad">
+   <button id="left">◀</button>
+   <button id="right">▶</button>
+  </div>
+  <div class="pad">
+   <button id="interact">E</button>
+   <button id="jump">⬆</button>
+  </div>
+ </div>
+ <div id="hint">WASD / ARROWS: MOVE · SPACE: JUMP · E: QUANTUM INTERACT · R: RESTART</div>
+</div>
+
+<script>
+"use strict";
+
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=1000,H=600;
+
+let state="menu";
+let level=1;
+let score=0;
+let time=90;
+let last=0;
+let elapsed=0;
+let particles=[];
+let cameraShake=0;
+let message="";
+let messageTime=0;
+
+const keys={};
+const player={
+ x:65,y:440,w:30,h:42,
+ vx:0,vy:0,speed:4.2,
+ jump:-12.5,grounded:false,
+ facing:1
+};
+
+let platforms=[],switches=[],receivers=[],hazards=[],exit={};
+let required=1;
+let levelStartTime=0;
+
+function platform(x,y,w,h,moving=false){
+ return {x,y,w,h,baseX:x,baseY:y,moving,phase:Math.random()*6};
+}
+
+function loadLevel(n){
+ level=n;
+ particles=[];
+ player.x=65;player.y=430;
+ player.vx=player.vy=0;
+ player.grounded=false;
+ time=n===1?90:75;
+ levelStartTime=elapsed;
+
+ if(n===1){
+  platforms=[
+   platform(0,520,1000,80),
+   platform(180,445,130,18),
+   platform(390,385,130,18),
+   platform(600,445,130,18),
+   platform(785,390,120,18)
+  ];
+  switches=[
+   {x:260,y:405,on:false,label:"ALPHA"}
+  ];
+  receivers=[
+   {x:820,y:350,on:false,label:"OMEGA",pair:0}
+  ];
+  hazards=[];
+  required=1;
+  exit={x:925,y:440,w:42,h:80};
+ }else{
+  platforms=[
+   platform(0,520,1000,80),
+   platform(140,445,130,18,true),
+   platform(340,370,130,18),
+   platform(545,440,120,18,true),
+   platform(735,350,130,18,true)
+  ];
+  switches=[
+   {x:190,y:405,on:false,label:"ALPHA"},
+   {x:395,y:330,on:false,label:"BETA"}
+  ];
+  receivers=[
+   {x:590,y:395,on:false,label:"OMEGA",pair:0},
+   {x:785,y:305,on:false,label:"SIGMA",pair:1}
+  ];
+  hazards=[
+   {x:480,y:500,w:65,h:14,min:440,max:700,speed:2.7,dir:1}
+  ];
+  required=2;
+  exit={x:925,y:440,w:42,h:80};
+ }
+ showMessage(n===1?"ACTIVATE THE ALPHA QUANTUM SWITCH":"ACTIVATE BOTH QUANTUM PAIRS");
+}
+
+function showMessage(s){
+ message=s;messageTime=2.8;
+}
+
+function startGame(){
+ state="playing";
+ score=0;
+ elapsed=0;
+ loadLevel(1);
+ document.getElementById("menu").style.display="none";
+}
+
+document.getElementById("start").onclick=startGame;
+
+function restart(){
+ if(state==="playing")loadLevel(level);
+}
+
+function setKey(k,v){
+ keys[k]=v;
+}
+window.addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ if(["arrowleft","arrowright","arrowup"," ","w","a","s","d"].includes(k))e.preventDefault();
+ keys[k]=true;
+ if(k==="e"&&!e.repeat)interact();
+ if(k==="r")restart();
+ if(k==="enter"&&state!=="playing")startGame();
+});
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function bindButton(id,key){
+ const b=document.getElementById(id);
+ b.addEventListener("pointerdown",e=>{
+  e.preventDefault();keys[key]=true;
+ });
+ for(const ev of ["pointerup","pointerleave","pointercancel"])
+  b.addEventListener(ev,e=>{keys[key]=false});
+}
+bindButton("left","a");
+bindButton("right","d");
+bindButton("jump"," ");
+document.getElementById("interact").addEventListener("pointerdown",e=>{
+ e.preventDefault();interact();
+});
+
+function interact(){
+ if(state!=="playing")return;
+ let nearest=-1,best=75;
+ switches.forEach((s,i)=>{
+  const d=Math.hypot(player.x+player.w/2-s.x,player.y+player.h/2-s.y);
+  if(d<best){best=d;nearest=i;}
+ });
+ if(nearest<0){
+  showMessage("MOVE CLOSER TO A QUANTUM SWITCH");
+  return;
+ }
+ const s=switches[nearest];
+ s.on=!s.on;
+ receivers[nearest].on=s.on;
+ score+=s.on?100:25;
+ burst(s.x,s.y,s.on?"#00faff":"#ff4ca4",24);
+ showMessage(s.label+" LINK "+(s.on?"ESTABLISHED":"DISCONNECTED"));
+}
+
+function allPowered(){
+ return switches.every(s=>s.on)&&receivers.every(r=>r.on);
+}
+
+function burst(x,y,color,count){
+ for(let i=0;i<count;i++){
+  const a=Math.random()*Math.PI*2;
+  const sp=1+Math.random()*5;
+  particles.push({
+   x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,
+   life:.5+Math.random()*.8,max:.5+Math.random()*.8,
+   color,size:2+Math.random()*4
+  });
+ }
+}
+
+function update(dt){
+ elapsed+=dt;
+ if(state!=="playing")return;
+
+ if(level===2){
+  time-=dt;
+  if(time<=0){time=0;endGame(false);return;}
+ }
+
+ const left=keys.a||keys.arrowleft;
+ const right=keys.d||keys.arrowright;
+ const jump=keys[" "]||keys.w||keys.arrowup;
+
+ player.vx=0;
+ if(left){player.vx=-player.speed;player.facing=-1;}
+ if(right){player.vx=player.speed;player.facing=1;}
+
+ if(jump&&player.grounded){
+  player.vy=player.jump;
+  player.grounded=false;
+  burst(player.x+15,player.y+40,"#53dfff",6);
+ }
+
+ player.vy+=.58;
+ if(player.vy>13)player.vy=13;
+
+ // Moving platforms
+ platforms.forEach(p=>{
+  if(p.moving){
+   p.phase+=dt*1.5;
+   p.x=p.baseX+Math.sin(p.phase)*65;
+  }
+ });
+
+ // Horizontal movement and wall collision
+ player.x+=player.vx;
+ player.x=Math.max(0,Math.min(W-player.w,player.x));
+
+ // Vertical movement and platform collision
+ const oldY=player.y;
+ player.y+=player.vy;
+ player.grounded=false;
+
+ platforms.forEach(p=>{
+  if(player.x+player.w>p.x&&player.x<p.x+p.w&&
+     player.y+player.h>=p.y&&
+     oldY+player.h<=p.y+10&&player.vy>=0){
+   player.y=p.y-player.h;
+   player.vy=0;
+   player.grounded=true;
+  }
+ });
+
+ // Falling
+ if(player.y>H+50){
+  endGame(false);
+  return;
+ }
+
+ // Hazards
+ hazards.forEach(h=>{
+  h.x+=h.speed*h.dir;
+  if(h.x<h.min||h.x+h.w>h.max)h.dir*=-1;
+  if(player.x<h.x+h.w&&player.x+player.w>h.x&&
+     player.y<h.y+h.h&&player.y+player.h>h.y){
+   endGame(false);
+  }
+ });
+
+ // Particle physics
+ particles.forEach(p=>{
+  p.x+=p.vx;p.y+=p.vy;
+  p.vx*=.98;p.vy+=.04;
+  p.life-=dt;
+ });
+ particles=particles.filter(p=>p.life>0);
+
+ if(messageTime>0)messageTime-=dt;
+
+ // Exit condition
+ if(allPowered()&&
+   player.x+player.w>exit.x&&player.x<exit.x+exit.w&&
+   player.y+player.h>exit.y&&player.y<exit.y+exit.h){
+    if(level===1){
+     score+=500;
+     loadLevel(2);
+    }else{
+     score+=1000;
+     endGame(true);
+    }
+ }
+}
+
+function endGame(win){
+ state=win?"win":"lose";
+ const menu=document.getElementById("menu");
+ menu.style.display="flex";
+ menu.innerHTML=`
+  <h1 style="font-size:clamp(35px,7vw,65px)">
+   ${win?"SYSTEM ESCAPED":"SYSTEM FAILURE"}
+  </h1>
+  <div class="subtitle">${win?"QUANTUM LINK MASTERED":"SIMULATION TERMINATED"}</div>
+  <p>${win?
+   "Both dimensions stabilized. You have mastered Quantum Switch.":
+   "Your quantum mission has ended. Try again and master the connections."}
+  </p>
+  <p>FINAL SCORE: ${score}</p>
+  <button id="again"> ${win?"PLAY AGAIN":"RETRY"} ↻ </button>
+ `;
+ document.getElementById("again").onclick=()=>{
+  menu.innerHTML=`
+   <h1>QUANTUM<br>SWITCH</h1>
+   <div class="subtitle">A CYBERNETIC PUZZLE ADVENTURE</div>
+   <p>Activate quantum switches. Power distant devices. Escape the simulation.</p>
+   <button id="start">INITIALIZE GAME ▶</button>`;
+  document.getElementById("start").onclick=startGame;
+  startGame();
+ };
+}
+
+function rect(x,y,w,h,color){
+ ctx.fillStyle=color;ctx.fillRect(x,y,w,h);
+}
+
+function glow(color,blur=15){
+ ctx.shadowColor=color;ctx.shadowBlur=blur;
+}
+
+function text(str,x,y,size,color,align="left"){
+ ctx.font=`bold ${size}px Arial`;
+ ctx.textAlign=align;
+ ctx.fillStyle=color;
+ ctx.fillText(str,x,y);
+}
+
+function drawBackground(){
+ const g=ctx.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,"#070d24");
+ g.addColorStop(.6,"#101a38");
+ g.addColorStop(1,"#07101c");
+ rect(0,0,W,H,g);
+
+ // Stars
+ for(let i=0;i<100;i++){
+  const x=(i*137)%W;
+  const y=(i*79)%450;
+  ctx.fillStyle=`rgba(90,190,255,${.15+Math.sin(elapsed*2+i)*.15})`;
+  ctx.fillRect(x,y,2,2);
+ }
+
+ // Grid
+ ctx.strokeStyle="#153b5c55";
+ ctx.lineWidth=1;
+ for(let x=0;x<W;x+=40){
+  ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();
+ }
+ for(let y=0;y<H;y+=40){
+  ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();
+ }
+
+ // Background circuitry
+ ctx.strokeStyle="#00bcd433";
+ ctx.lineWidth=2;
+ for(let i=0;i<7;i++){
+  const y=100+i*52;
+  ctx.beginPath();
+  ctx.moveTo(0,y);ctx.lineTo(70,y);
+  ctx.lineTo(100,y+20);ctx.lineTo(190,y+20);
+  ctx.stroke();
+ }
+}
+
+function drawPlatforms(){
+ platforms.forEach(p=>{
+  glow("#00cfff",12);
+  rect(p.x,p.y,p.w,p.h,"#142f52");
+  ctx.shadowBlur=0;
+  rect(p.x,p.y,p.w,3,"#43eaff");
+  rect(p.x,p.y+p.h-3,p.w,3,"#2362a0");
+  for(let x=p.x+12;x<p.x+p.w-5;x+=25)
+   rect(x,p.y+7,8,3,"#286a91");
+ });
+}
+
+function drawQuantum(){
+ switches.forEach((s,i)=>{
+  const color=s.on?"#00ffbb":"#00bfff";
+  const pulse=1+Math.sin(elapsed*5+i)*.15;
+  glow(color,25);
+  ctx.beginPath();
+  ctx.arc(s.x,s.y,17*pulse,0,Math.PI*2);
+  ctx.fillStyle="#112f4b";ctx.fill();
+  ctx.lineWidth=3;ctx.strokeStyle=color;ctx.stroke();
+  ctx.shadowBlur=0;
+  text(s.on?"ON":"OFF",s.x,s.y+5,11,"#ffffff","center");
+  text(s.label,s.x,s.y-29,12,color,"center");
+
+  // Interaction radius
+  const d=Math.hypot(player.x+15-s.x,player.y+20-s.y);
+  if(d<85&&!s.on){
+   text("PRESS E",s.x,s.y-48,11,"#ffffff","center");
+  }
+ });
+
+ receivers.forEach((r,i)=>{
+  const color=r.on?"#00ffbb":"#ff4da6";
+  glow(color,20);
+  rect(r.x-19,r.y-19,38,38,"#10213d");
+  ctx.strokeStyle=color;ctx.lineWidth=3;
+  ctx.strokeRect(r.x-19,r.y-19,38,38);
+  ctx.beginPath();ctx.arc(r.x,r.y,8,0,Math.PI*2);
+  ctx.fillStyle=color;ctx.fill();
+  ctx.shadowBlur=0;
+  text(r.label,r.x,r.y-30,11,color,"center");
+ });
+
+ // Paired connection beams
+ switches.forEach((s,i)=>{
+  const r=receivers[i];
+  ctx.save();
+  ctx.setLineDash([9,9]);
+  ctx.lineDashOffset=-elapsed*35;
+  ctx.strokeStyle=s.on?"#00ffbbaa":"#00bfff55";
+  ctx.lineWidth=s.on?4:2;
+  glow(s.on?"#00ffbb":"#00bfff",12);
+  ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(r.x,r.y);
+  ctx.stroke();ctx.restore();ctx.shadowBlur=0;
+ });
+}
+
+function drawExit(){
+ const open=allPowered();
+ glow(open?"#00ffae":"#ff3c80",20);
+ rect(exit.x,exit.y,exit.w,exit.h,"#101c35");
+ ctx.strokeStyle=open?"#00ffae":"#ff3c80";
+ ctx.lineWidth=4;ctx.strokeRect(exit.x,exit.y,exit.w,exit.h);
+ rect(exit.x+8,exit.y+10,exit.w-16,exit.h-10,
+  open?"#00ffad55":"#ff337733");
+ ctx.shadowBlur=0;
+ text(open?"EXIT":"LOCKED",exit.x+21,exit.y-10,11,
+  open?"#00ffae":"#ff719b","center");
+}
+
+function drawPlayer(){
+ const x=player.x,y=player.y;
+ // shadow
+ ctx.fillStyle="#0008";
+ ctx.beginPath();ctx.ellipse(x+15,520,19,5,0,0,Math.PI*2);ctx.fill();
+
+ // character body
+ glow("#00d9ff",18);
+ rect(x+4,y+8,22,29,"#1b5d8a");
+ rect(x+6,y+2,18,17,"#b8e9ff");
+ rect(x+8,y+9,14,5,"#00eaff");
+ rect(x+3,y+35,9,7,"#00eaff");
+ rect(x+18,y+35,9,7,"#00eaff");
+ // face visor
+ rect(x+8,y+7,14,5,"#06142b");
+ rect(x+(player.facing===1?17:7),y+8,4,3,"#00ffff");
+ ctx.shadowBlur=0;
+}
+
+function drawHazards(){
+ hazards.forEach(h=>{
+  glow("#ff2266",18);
+  rect(h.x,h.y,h.w,h.h,"#ff174f");
+  rect(h.x,h.y+3,h.w,3,"#ffd5e4");
+  ctx.shadowBlur=0;
+ });
+}
+
+function drawParticles(){
+ particles.forEach(p=>{
+  ctx.globalAlpha=Math.max(0,p.life/p.max);
+  glow(p.color,12);
+  rect(p.x,p.y,p.size,p.size,p.color);
+  ctx.shadowBlur=0;
+  ctx.globalAlpha=1;
+ });
+}
+
+function drawHUD(){
+ rect(0,0,W,62,"#050b1bdc");
+ text("QUANTUM SWITCH",22,25,17,"#69f6ff");
+ text("LEVEL "+level,22,46,11,"#8eb9da");
+
+ text("SCORE  "+score,365,27,15,"#ffffff","center");
+ text("QUANTUM LINKS  "+switches.filter(s=>s.on).length+"/"+required,
+  650,27,13,"#00f5cc","center");
+
+ if(level===2){
+  const c=time<15?"#ff416d":"#ffffff";
+  text("TIME  "+Math.ceil(time)+"s",930,28,16,c,"right");
+ }else{
+  text("TRAINING MODE",930,28,13,"#65e9ff","right");
+ }
+
+ // Progress
+ rect(22,54,956,3,"#183b55");
+ rect(22,54,956*(switches.filter(s=>s.on).length/required),3,"#00edc4");
+}
+
+function drawMessage(){
+ if(messageTime>0){
+  ctx.globalAlpha=Math.min(1,messageTime);
+  glow("#00cfff",15);
+  text(message,W/2,90,17,"#a5faff","center");
+  ctx.shadowBlur=0;ctx.globalAlpha=1;
+ }
+}
+
+function draw(){
+ drawBackground();
+ drawPlatforms();
+ drawHazards();
+ drawQuantum();
+ drawExit();
+ drawPlayer();
+ drawParticles();
+ drawHUD();
+ drawMessage();
+}
+
+function loop(timestamp){
+ const dt=Math.min((timestamp-last)/1000||0,.033);
+ last=timestamp;
+ update(dt);
+ draw();
+ requestAnimationFrame(loop);
+}
+
+// Initial scene
+loadLevel(1);
+drawBackground();
+drawPlatforms();
+drawQuantum();
+drawExit();
+drawPlayer();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
